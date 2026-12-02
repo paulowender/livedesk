@@ -9,9 +9,8 @@ import {MODES, SEASONS, seasonForDate} from './seasons.js';
 
 export default class ParqueVivo extends Extension {
     enable() {
-        this.keyboard = Clutter.get_default_backend().get_default_seat()
-            .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         this.settings = this.getSettings();
+        this.previewCollapsed = false;
         this.seasonMode = this.settings.get_string('season');
         this.nextSeasonCheck = 0;
         this.leafFall = new LeafFall();
@@ -33,7 +32,6 @@ export default class ParqueVivo extends Extension {
             Main.layoutManager.disconnect(this.monitorSignal);
         this.animation = this.monitorSignal = 0;
         this.clearScene();
-        this.keyboard = null;
         this.leafFall = null;
         this.settings = null;
     }
@@ -136,21 +134,34 @@ export default class ParqueVivo extends Extension {
         });
         toolbar.add_child(handle);
         toolbar.add_child(this.seasonButton);
-        const visitButton = new St.Button({
-            label: 'Interagir', can_focus: true, style_class: 'parque-vivo-control',
-            accessible_name: 'Interagir com o parque em tamanho real.',
+        const collapseButton = new St.Button({
+            can_focus: true, style_class: 'parque-vivo-control',
         });
-        visitButton.connect('clicked', () => this.openVisit(monitor));
-        toolbar.add_child(visitButton);
+        toolbar.add_child(collapseButton);
         this.frame.add_child(toolbar);
         this.preview = new St.Button({
             child: clone,
             can_focus: true,
-            accessible_name: 'Parque Vivo. Mostrar a área de trabalho ou voltar às janelas.',
+            accessible_name: 'Parque Vivo. Abrir o parque em tamanho real.',
             style_class: 'parque-vivo-image',
         });
-        this.preview.connect('clicked', () => this.toggleDesktop());
+        this.preview.connect('clicked', () => this.openVisit(monitor));
         this.frame.add_child(this.preview);
+        const updateCollapse = () => {
+            const collapsed = this.previewCollapsed;
+            this.preview.visible = !collapsed;
+            collapseButton.label = collapsed ? 'Reabrir' : 'Encolher';
+            collapseButton.accessible_name = collapsed ? 'Reabrir miniatura' : 'Encolher miniatura';
+            if (collapsed)
+                this.frame.add_style_class_name('parque-vivo-pill');
+            else
+                this.frame.remove_style_class_name('parque-vivo-pill');
+        };
+        collapseButton.connect('clicked', () => {
+            this.previewCollapsed = !this.previewCollapsed;
+            updateCollapse();
+        });
+        updateCollapse();
         Main.layoutManager.addTopChrome(this.frame, {trackFullscreen: true});
         this.updateSeason();
 
@@ -336,17 +347,6 @@ export default class ParqueVivo extends Extension {
             this.seasonButton.label = label;
             this.seasonButton.accessible_name = `${label}. Clique para trocar a estação.`;
         }
-    }
-
-    toggleDesktop() {
-        // shortcut: usa Super+D, configurado no Zorin de teste, adaptar ao atalho do usuário ao distribuir.
-        for (const [key, state] of [
-            [Clutter.KEY_Super_L, Clutter.KeyState.PRESSED],
-            [Clutter.KEY_d, Clutter.KeyState.PRESSED],
-            [Clutter.KEY_d, Clutter.KeyState.RELEASED],
-            [Clutter.KEY_Super_L, Clutter.KeyState.RELEASED],
-        ])
-            this.keyboard.notify_keyval(GLib.get_monotonic_time(), key, state);
     }
 
     animate() {
