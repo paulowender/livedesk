@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {daylightAt} from '../daylight.js';
+
+test('Mirassol sun follows the calendar, location and visible screen arc', () => {
+    const at = (hour, minute = 0) => daylightAt(new Date(2026, 11, 2, hour, minute));
+    const afternoon = at(16, 9);
+    const sunset = at(18, 12);
+    const night = at(20);
+    assert.ok(afternoon.daylight > 0.8);
+    assert.ok(afternoon.x > 0.75 && afternoon.x < 0.9);
+    assert.ok(afternoon.y < 0.5);
+    assert.ok(Math.abs(sunset.sunset - 18.2) < 0.15);
+    assert.ok(sunset.y > 0.5);
+    assert.equal(night.daylight, 0);
+    assert.equal(night.y, 0.515);
+    assert.ok(at(12).y < afternoon.y);
+});
+
