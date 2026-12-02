@@ -1,0 +1,7 @@
+{
+  "uuid": "parque-vivo-prototipo@local",
+  "name": "Parque Vivo",
+  "description": "Parque animado com prévia clicável, favoritos e controles do GNOME.",
+  "shell-version": ["46"],
+  "version": 2
+}

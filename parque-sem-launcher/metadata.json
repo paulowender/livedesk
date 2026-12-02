@@ -1,0 +1,8 @@
+{
+  "uuid": "parque-vivo-prototipo@local",
+  "name": "Parque Vivo",
+  "description": "Parque animado com estações e miniatura móvel.",
+  "shell-version": ["46"],
+  "settings-schema": "org.gnome.shell.extensions.parque-vivo",
+  "version": 3
+}
