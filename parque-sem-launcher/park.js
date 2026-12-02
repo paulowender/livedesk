@@ -1,4 +1,5 @@
 import Cairo from 'cairo';
+import {cloudShadowPosition, solarShadowScale} from './daylight.js';
 import St from 'gi://St';
 
 export const TREE_SITES = [[55, 453, 1.38], [192, 415, 0.72], [870, 438, 1.04], [983, 465, 1.49]];
@@ -163,7 +164,7 @@ export function treeShadow(cr, w, h, light) {
     cr.scale(w / 1000, h / 600);
     for (const [x, y, size] of TREE_SITES) {
         const distance = Math.abs(x - light.x * 1000) / 1000;
-        const length = (0.4 + (1 - Math.max(0, light.elevation)) * 0.4 + distance * 0.65) * size;
+        const length = (solarShadowScale(light.elevation) + distance * 0.65) * size;
         const direction = x < light.x * 1000 ? -1 : 1;
         const shade = 0.1 + light.daylight * 0.08;
         const shadow = new Cairo.LinearGradient(x, y, x + direction * 90 * length * size, y + 10 * size);
@@ -184,8 +185,7 @@ export function cloudShadow(cr, w, h, clouds, light) {
         return;
     cr.scale(w / 1000, h / 600);
     for (const cloud of clouds) {
-        const x = cloud.x * 1000 + cloud.actor.width * 0.36;
-        const y = cloud.y * 600 + cloud.actor.height * 1.1;
+        const {x, y} = cloudShadowPosition(cloud.x, cloud.actor.width, cloud.y, w, h);
         const length = 70 + light.daylight * 120;
         const direction = light.x < 0.5 ? 1 : -1;
         const shadow = new Cairo.LinearGradient(x, y, x + direction * length, y + 10);

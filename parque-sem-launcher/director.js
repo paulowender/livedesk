@@ -1,10 +1,18 @@
-function addEpisode(episodes, date, type, startHour, hourCount, minDuration, maxDuration, random, details = {}) {
+function addEpisode(episodes, date, type, openHour, closeHour, minDuration, maxDuration, random, details = {}) {
     if (random() >= details.chance)
         return;
-    const startsAt = new Date(date.getFullYear(), date.getMonth(), date.getDate(),
-        startHour + Math.floor(random() * hourCount), Math.floor(random() * 60));
     const duration = minDuration + Math.floor(random() * (maxDuration - minDuration + 1));
-    episodes.push({type, details, startsAt, endsAt: new Date(startsAt.getTime() + duration * 60000)});
+    const opensAt = new Date(date.getFullYear(), date.getMonth(), date.getDate(), openHour);
+    const closesAt = new Date(date.getFullYear(), date.getMonth(), date.getDate(), closeHour);
+    if (closeHour <= openHour)
+        closesAt.setDate(closesAt.getDate() + 1);
+    const latestStart = closesAt.getTime() - duration * 60000;
+    const startMinutes = Math.floor((latestStart - opensAt.getTime()) / 60000);
+    const startsAt = new Date(opensAt.getTime() + Math.floor(random() * (startMinutes + 1)) * 60000);
+    const {chance, animal, ...episodeDetails} = details;
+    if (animal === 'random')
+        episodeDetails.animal = random() < 0.5 ? 'cat' : 'opossum';
+    episodes.push({type, details: episodeDetails, startsAt, endsAt: new Date(startsAt.getTime() + duration * 60000)});
 }
 
 function dateKey(date) {
@@ -26,18 +34,33 @@ export function guardPatrolAt(seconds) {
     };
 }
 
+export function walkerPathAt(seconds) {
+    const phase = ((seconds % 60) + 60) % 60;
+    if (phase < 12)
+        return {x: 0.25 + 0.302 * phase / 12, sitting: false, direction: 1};
+    if (phase < 22)
+        return {x: 0.552, sitting: true, direction: 1};
+    if (phase < 34)
+        return {x: 0.552 + 0.23 * (phase - 22) / 12, sitting: false, direction: 1};
+    if (phase < 42)
+        return {x: 0.782 - 0.23 * (phase - 34) / 8, sitting: false, direction: -1};
+    if (phase < 52)
+        return {x: 0.552, sitting: true, direction: -1};
+    return {x: 0.552 - 0.302 * (phase - 52) / 8, sitting: false, direction: -1};
+}
+
 export function createDailyPlan(date, random = Math.random) {
     const planDate = new Date(date);
     if (planDate.getHours() < 5)
         planDate.setDate(planDate.getDate() - 1);
     const episodes = [];
     const weekend = planDate.getDay() === 0 || planDate.getDay() === 6;
-    addEpisode(episodes, planDate, 'dog-walk', 6, 3, 18, 25, random, {chance: 0.48});
-    addEpisode(episodes, planDate, 'picnic', 11, 3, 25, 45, random, {chance: weekend ? 0.72 : 0.12});
-    addEpisode(episodes, planDate, 'kite', 15, 2, 15, 30, random, {chance: 0.55});
-    addEpisode(episodes, planDate, 'jogger', 18, 3, 15, 30, random, {chance: 0.62});
-    addEpisode(episodes, planDate, 'wildlife', 22, 7, 2, 4, random,
-        {chance: 0.38, animal: random() < 0.5 ? 'cat' : 'opossum'});
+    addEpisode(episodes, planDate, 'dog-walk', 6, 9, 18, 25, random, {chance: 0.48});
+    addEpisode(episodes, planDate, 'picnic', 11, 15, 25, 45, random, {chance: weekend ? 0.72 : 0.12});
+    addEpisode(episodes, planDate, 'kite', 15, 17, 15, 30, random, {chance: 0.55});
+    addEpisode(episodes, planDate, 'jogger', 18, 21, 15, 30, random, {chance: 0.62});
+    addEpisode(episodes, planDate, 'wildlife', 22, 5, 2, 4, random,
+        {chance: 0.38, animal: 'random'});
     return {dateKey: dateKey(planDate), episodes};
 }
 

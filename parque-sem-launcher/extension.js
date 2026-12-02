@@ -7,13 +7,14 @@ import {bird, cloud, cloudShadow, dog, drawing, familyPicnic, kiteChildren, land
 import {LeafFall, LEAF_LIMIT} from './leaves.js';
 import {MODES, SEASONS, seasonForDate} from './seasons.js';
 import {daylightAt} from './daylight.js';
-import {activitiesAt, createDailyPlan, guardPatrolAt, parkDayKey, pickUnoccupiedTree} from './director.js';
+import {activitiesAt, createDailyPlan, guardPatrolAt, parkDayKey, pickUnoccupiedTree, walkerPathAt} from './director.js';
 
 const BIRD_PERCHES = [[92, 292], [176, 325], [850, 310], [967, 294]];
 
-function birdPerchPosition(index, actor, width, height) {
-    const [x, y] = BIRD_PERCHES[index];
-    return [width * x / 1000 - actor.width / 2, height * y / 600];
+function birdPerchPosition(treeIndex, birdIndex, actor, width, height) {
+    const [x, y] = BIRD_PERCHES[treeIndex];
+    return [width * (x + (birdIndex - 1.5) * 5) / 1000 - actor.width / 2,
+        height * (y + (birdIndex % 2) * 5) / 600];
 }
 
 export default class ParqueVivo extends Extension {
@@ -26,6 +27,10 @@ export default class ParqueVivo extends Extension {
         this.leafFall = new LeafFall();
         this.nextLeaf = 0;
         this.leafTree = 0;
+        this.birdHomes = [0, 1, 2, 3];
+        this.birdFlights = Array(4).fill(null);
+        this.visitorTree = this.visitorStart = this.visitorKind = null;
+        this.visitorClimbed = false;
         this.startedAt = GLib.get_monotonic_time();
         this.monitorSignal = Main.layoutManager.connect('monitors-changed', () => this.setupScene());
         this.setupScene();
@@ -57,9 +62,6 @@ export default class ParqueVivo extends Extension {
         this.dog = this.person = this.birds = null;
         this.clouds = this.trees = this.leaves = null;
         this.lamps = this.stars = this.kite = this.picnic = this.visitor = null;
-        this.birdHomes = this.birdFlights = null;
-        this.visitorTree = this.visitorStart = this.visitorKind = null;
-        this.visitorClimbed = false;
     }
 
     setupScene() {
@@ -72,7 +74,6 @@ export default class ParqueVivo extends Extension {
         const {x, y, width, height} = monitor;
         this.scene = new Clutter.Actor({x, y, width, height, clip_to_allocation: true});
         Main.layoutManager._backgroundGroup.add_child(this.scene);
-        this.t = 0;
         const now = new Date();
         if (this.dayPlan.dateKey !== parkDayKey(now))
             this.dayPlan = createDailyPlan(now);
@@ -112,10 +113,6 @@ export default class ParqueVivo extends Extension {
             this.scene.add_child(actor);
             return actor;
         });
-        this.visitorKind = null;
-        this.visitorTree = null;
-        this.visitorStart = null;
-        this.visitorClimbed = false;
         this.visitor = drawing(44 * unit, 32 * unit,
             (cr, w, h) => parkVisitor(cr, w, h, this.visitorKind ?? 'cat', this.t));
         this.visitor.hide();
@@ -130,13 +127,13 @@ export default class ParqueVivo extends Extension {
         this.dog = drawing(78 * unit, 46 * unit, (cr, w, h) => dog(cr, w, h, this.dogState));
         this.dog.hide();
         this.scene.add_child(this.dog);
-        this.birdHomes = [0, 1, 2, 3];
+        // Rebuilt dimensions invalidate flight coordinates, while birds keep their chosen trees.
         this.birdFlights = Array(4).fill(null);
         this.birds = Array.from({length: 4}, (_, index) => {
             const actor = drawing(20 * unit, 15 * unit,
                 (cr, w, h) => bird(cr, w, h, this.t + index * 0.16,
                     this.light.daylight < 0.04 && !this.birdFlights[index], this.light.daylight < 0.04));
-            actor.set_position(...birdPerchPosition(index, actor, width, height));
+            actor.set_position(...birdPerchPosition(index, index, actor, width, height));
             this.scene.add_child(actor);
             return actor;
         });
@@ -453,26 +450,15 @@ export default class ParqueVivo extends Extension {
         this.dog.set_position(width * dogX - this.dog.width / 2, height * 0.8 - this.dog.height);
         this.dog.queue_repaint();
 
-        const stroll = (t + 4) % 48;
-        const sitting = (stroll >= 11 && stroll < 22) || stroll >= 39;
-        let personX;
-        if (stroll < 11)
-            personX = 0.25 + 0.302 * stroll / 11;
-        else if (stroll < 22)
-            personX = 0.552;
-        else if (stroll < 33)
-            personX = 0.552 + 0.23 * (stroll - 22) / 11;
-        else if (stroll < 39)
-            personX = 0.782 - 0.532 * (stroll - 33) / 15;
-        else
-            personX = 0.552;
+        const stroll = walkerPathAt(t);
+        let personX = stroll.x;
         const patrol = this.activities.guard ? guardPatrolAt(t) : null;
         if (patrol)
             personX = patrol.x;
-        const resting = sitting && !this.activities.guard;
+        const resting = stroll.sitting && !this.activities.guard && this.activities.activity !== 'jogger';
         const personVisible = this.activities.guard || ['dog-walk', 'jogger'].includes(this.activities.activity);
         Object.assign(this.personState, {
-            t, sitting: resting, direction: patrol?.direction ?? (stroll < 33 ? 1 : -1),
+            t, sitting: resting, direction: patrol?.direction ?? stroll.direction,
             role: this.activities.guard ? 'guard' : this.activities.activity,
             running: this.activities.activity === 'jogger',
         });
@@ -492,7 +478,7 @@ export default class ParqueVivo extends Extension {
                 if (progress >= 1)
                     this.birdFlights[index] = null;
             } else if (perched) {
-                actor.set_position(...birdPerchPosition(this.birdHomes[index], actor, width, height));
+                actor.set_position(...birdPerchPosition(this.birdHomes[index], index, actor, width, height));
             } else {
                 const x = flight * 1.23 - 0.06 - index * 0.027;
                 actor.set_position(width * x, height * (0.34 - flight * 0.14 + Math.sin(t * 0.8) * 0.018 + index * 0.017));
@@ -541,7 +527,7 @@ export default class ParqueVivo extends Extension {
                 if (destination === null)
                     continue;
                 const actor = this.birds[index];
-                const [toX, toY] = birdPerchPosition(destination, actor, width, height);
+                const [toX, toY] = birdPerchPosition(destination, index, actor, width, height);
                 this.birdFlights[index] = {
                     fromX: actor.x, fromY: actor.y, toX, toY, startedAt: t,
                 };

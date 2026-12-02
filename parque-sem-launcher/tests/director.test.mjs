@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {activitiesAt, createDailyPlan, guardPatrolAt, parkDayKey, pickUnoccupiedTree} from '../director.js';
+import {activitiesAt, createDailyPlan, guardPatrolAt, parkDayKey, pickUnoccupiedTree, walkerPathAt} from '../director.js';
 
 const localTime = (day, hour, minute = 0) => new Date(2026, 0, day, hour, minute);
 
@@ -9,6 +9,28 @@ test('routines are active at their start and inactive at their end', () => {
     assert.equal(activitiesAt(localTime(6, 6), plan).activity, 'dog-walk');
     assert.equal(activitiesAt(localTime(6, 6, 18), plan).activity, null);
     assert.equal(activitiesAt(localTime(6, 15), plan).activity, 'kite');
+});
+
+test('random episode durations stay inside their time windows', () => {
+    const rolls = [
+        ...Array.from({length: 4}, () => [0, 0.99, 0.99]).flat(),
+        0, 0.99, 0.99, 0,
+    ];
+    let index = 0;
+    const plan = createDailyPlan(localTime(6, 12), () => rolls[index++]);
+    const windows = {
+        'dog-walk': [localTime(6, 6), localTime(6, 9)],
+        picnic: [localTime(6, 11), localTime(6, 15)],
+        kite: [localTime(6, 15), localTime(6, 17)],
+        jogger: [localTime(6, 18), localTime(6, 21)],
+        wildlife: [localTime(6, 22), localTime(7, 5)],
+    };
+    assert.equal(plan.episodes.length, 5);
+    for (const episode of plan.episodes) {
+        const [opens, closes] = windows[episode.type];
+        assert.ok(episode.startsAt >= opens);
+        assert.ok(episode.endsAt <= closes);
+    }
 });
 
 test('a family picnic is more likely on weekends', () => {
@@ -33,6 +55,16 @@ test('the guard patrol follows a continuous route away from the bench', () => {
     assert.deepEqual(guardPatrolAt(36), {x: 0.18, direction: 1});
 });
 
+test('the walker route meets at each stop and closes its loop', () => {
+    assert.deepEqual(walkerPathAt(0), {x: 0.25, sitting: false, direction: 1});
+    assert.deepEqual(walkerPathAt(12), {x: 0.552, sitting: true, direction: 1});
+    assert.deepEqual(walkerPathAt(22), {x: 0.552, sitting: false, direction: 1});
+    assert.deepEqual(walkerPathAt(34), {x: 0.782, sitting: false, direction: -1});
+    assert.deepEqual(walkerPathAt(42), {x: 0.552, sitting: true, direction: -1});
+    assert.deepEqual(walkerPathAt(52), {x: 0.552, sitting: false, direction: -1});
+    assert.deepEqual(walkerPathAt(60), walkerPathAt(0));
+});
+
 test('wildlife activity can overlap a patrol and chooses one animal kind', () => {
     const plan = createDailyPlan(localTime(6, 12), () => 0);
     const activity = activitiesAt(localTime(6, 22), plan);
@@ -42,9 +74,8 @@ test('wildlife activity can overlap a patrol and chooses one animal kind', () =>
 });
 
 test('the overnight plan remains active after midnight until the park day changes', () => {
-    let call = 0;
-    const random = () => call++ === 18 ? 0.99 : 0;
-    const plan = createDailyPlan(localTime(6, 12), random);
+    const rolls = [0.99, 0.99, 0.99, 0.99, 0, 0.99, 0.8654, 0];
+    const plan = createDailyPlan(localTime(6, 12), () => rolls.shift());
     assert.equal(parkDayKey(localTime(6, 22)), parkDayKey(localTime(7, 4)));
     assert.equal(activitiesAt(localTime(7, 4, 1), plan).visitor, 'cat');
 });

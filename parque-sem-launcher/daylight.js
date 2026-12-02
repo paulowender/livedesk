@@ -3,6 +3,17 @@ const LONGITUDE = -58.0853;
 const rad = degrees => degrees * Math.PI / 180;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
+export function solarShadowScale(elevation) {
+    return 0.45 + (1 - Math.sin(rad(Math.max(0, elevation)))) * 0.55;
+}
+
+export function cloudShadowPosition(cloudX, cloudWidth, cloudY, sceneWidth, sceneHeight) {
+    return {
+        x: (cloudX + cloudWidth * 0.36) * 1000 / sceneWidth,
+        y: 365 + cloudY / sceneHeight * 15,
+    };
+}
+
 export function daylightAt(date, latitude = LATITUDE, longitude = LONGITUDE) {
     const start = new Date(date.getFullYear(), 0, 0);
     const day = Math.floor((date - start) / 86400000);
