@@ -4,6 +4,7 @@ import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {bird, cloud, dog, drawing, landscape, leaf, person, tree, TREE_SITES} from './park.js';
+import {LeafFall, LEAF_LIMIT} from './leaves.js';
 import {MODES, SEASONS, seasonForDate} from './seasons.js';
 
 export default class ParqueVivo extends Extension {
@@ -13,6 +14,9 @@ export default class ParqueVivo extends Extension {
         this.settings = this.getSettings();
         this.seasonMode = this.settings.get_string('season');
         this.nextSeasonCheck = 0;
+        this.leafFall = new LeafFall();
+        this.nextLeaf = 0;
+        this.leafTree = 0;
         this.startedAt = GLib.get_monotonic_time();
         this.monitorSignal = Main.layoutManager.connect('monitors-changed', () => this.setupScene());
         this.setupScene();
@@ -30,10 +34,12 @@ export default class ParqueVivo extends Extension {
         this.animation = this.monitorSignal = 0;
         this.clearScene();
         this.keyboard = null;
+        this.leafFall = null;
         this.settings = null;
     }
 
     clearScene() {
+        this.closeVisit();
         if (this.frame) {
             Main.layoutManager.removeChrome(this.frame);
             this.frame.destroy();
@@ -64,11 +70,18 @@ export default class ParqueVivo extends Extension {
                 this.scene.add_child(actor);
                 return {actor, x: x * width, y: y * height, speed: 0.65 + 0.16 * index};
             });
-        this.trees = TREE_SITES.map(([x, y, size]) => {
+        this.trees = TREE_SITES.map(([x, y, size], index) => {
             const actor = drawing(136 * unit * size, 164 * unit * size,
                 (cr, w, h) => tree(cr, w, h, this.season));
             actor.set_position(width * x / 1000 - actor.width / 2, height * y / 600 - 158 * unit * size);
             actor.set_pivot_point(0.5, 158 / 164);
+            actor.reactive = true;
+            const click = new Clutter.ClickAction();
+            click.connect('clicked', action => {
+                if (action.get_button() === Clutter.BUTTON_PRIMARY)
+                    this.scatterLeaves(index, 7);
+            });
+            actor.add_action(click);
             this.scene.add_child(actor);
             return actor;
         });
@@ -83,18 +96,15 @@ export default class ParqueVivo extends Extension {
             this.scene.add_child(actor);
             return actor;
         });
-        this.leaves = Array.from({length: SEASONS.autumn.leafCount}, (_, index) => {
-            const [x, y, size] = TREE_SITES[index % TREE_SITES.length];
+        this.leaves = Array.from({length: LEAF_LIMIT}, () => {
+            const view = {tone: 0};
             const actor = drawing(10 * unit, 7 * unit,
-                (cr, w, h) => leaf(cr, w, h, this.season.leaves[index % 3]));
+                (cr, w, h) => leaf(cr, w, h, this.season.leaves[view.tone]));
             actor.set_pivot_point(0.5, 0.5);
+            actor.hide();
             this.scene.add_child(actor);
-            return {
-                actor,
-                x: width * x / 1000 + (index % 5 - 2) * 11 * unit,
-                y: height * y / 600 - 112 * unit * size,
-                phase: index * 1.37, drift: 0,
-            };
+            view.actor = actor;
+            return view;
         });
         this.updateSeason();
         this.lastFrame = null;
@@ -126,6 +136,12 @@ export default class ParqueVivo extends Extension {
         });
         toolbar.add_child(handle);
         toolbar.add_child(this.seasonButton);
+        const visitButton = new St.Button({
+            label: 'Interagir', can_focus: true, style_class: 'parque-vivo-control',
+            accessible_name: 'Interagir com o parque em tamanho real.',
+        });
+        visitButton.connect('clicked', () => this.openVisit(monitor));
+        toolbar.add_child(visitButton);
         this.frame.add_child(toolbar);
         this.preview = new St.Button({
             child: clone,
@@ -213,6 +229,100 @@ export default class ParqueVivo extends Extension {
         });
     }
 
+    openVisit(monitor) {
+        if (this.visit)
+            return;
+        const work = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+        const sceneX = monitor.x - work.x;
+        const sceneY = monitor.y - work.y;
+        const visit = new St.Widget({
+            x: work.x, y: work.y, width: work.width, height: work.height,
+            reactive: true, can_focus: true, clip_to_allocation: true,
+            layout_manager: new Clutter.FixedLayout(),
+        });
+        this.visit = visit;
+        visit.add_child(new Clutter.Clone({
+            source: this.scene, x: sceneX, y: sceneY, width: monitor.width, height: monitor.height,
+        }));
+        const controls = [];
+        for (const [index, tree] of this.trees.entries()) {
+            const left = Math.max(0, tree.x + sceneX);
+            const right = Math.min(work.width, tree.x + tree.width + sceneX);
+            const target = new St.Button({
+                x: left, y: tree.y + sceneY, width: right - left, height: tree.height,
+                can_focus: true, style_class: 'parque-vivo-tree-target',
+                accessible_name: `Balançar árvore ${index + 1}`,
+            });
+            target.connect('clicked', () => this.scatterLeaves(index, 7));
+            visit.add_child(target);
+            controls.push(target);
+        }
+        const close = new St.Button({
+            label: 'Voltar', can_focus: true, x: 16, y: 16,
+            style_class: 'parque-vivo-control parque-vivo-visit-close',
+        });
+        close.connect('clicked', () => this.closeVisit());
+        visit.add_child(close);
+        controls.push(close);
+        visit.connect('key-press-event', (_actor, event) => {
+            const key = event.get_key_symbol();
+            if (key === Clutter.KEY_Escape) {
+                this.closeVisit();
+                return Clutter.EVENT_STOP;
+            }
+            if (key === Clutter.KEY_Tab || key === Clutter.KEY_ISO_Left_Tab) {
+                const focused = controls.indexOf(global.stage.get_key_focus());
+                const reverse = key === Clutter.KEY_ISO_Left_Tab || (event.get_state() & Clutter.ModifierType.SHIFT_MASK);
+                controls[(focused + (reverse ? -1 : 1) + controls.length) % controls.length].grab_key_focus();
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+        Main.layoutManager.addTopChrome(visit);
+        this.visitGrab = Main.pushModal(visit);
+        if (this.visitGrab.get_seat_state() !== Clutter.GrabState.ALL)
+            this.closeVisit();
+        else
+            close.grab_key_focus();
+    }
+
+    closeVisit() {
+        if (!this.visit)
+            return;
+        Main.popModal(this.visitGrab);
+        Main.layoutManager.removeChrome(this.visit);
+        this.visit.destroy();
+        this.visit = this.visitGrab = null;
+    }
+
+    scatterLeaves(index, count) {
+        const [x, y, size] = TREE_SITES[index];
+        this.leafFall.scatter({x: x / 1000, y: (y - 112 * size) / 600, ground: y / 600}, count);
+    }
+
+    animateLeaves(t, dt, wind) {
+        if (t >= this.nextLeaf) {
+            this.scatterLeaves(this.leafTree, 1);
+            this.leafTree = (this.leafTree + 1) % TREE_SITES.length;
+            this.nextLeaf = t + 21 / this.season.leafCount;
+        }
+        this.leafFall.advance(dt, wind);
+        const {width, height} = this.scene;
+        for (const [index, view] of this.leaves.entries()) {
+            const {actor} = view;
+            const data = this.leafFall.leaves[index];
+            actor.visible = Boolean(data);
+            if (!data)
+                continue;
+            if (view.tone !== data.tone) {
+                view.tone = data.tone;
+                actor.queue_repaint();
+            }
+            actor.set_position(data.x * width, data.y * height);
+            actor.rotation_angle_z = data.angle;
+        }
+    }
+
     updateSeason() {
         const automatic = this.seasonMode === 'auto';
         const season = SEASONS[automatic ? seasonForDate(new Date()) : this.seasonMode];
@@ -261,23 +371,7 @@ export default class ParqueVivo extends Extension {
         for (const [index, tree] of this.trees.entries())
             tree.rotation_angle_z = wind * (1.2 + Math.sin(t * 1.35 + index) * 1.1);
 
-        for (const [index, data] of this.leaves.entries()) {
-            const {actor} = data;
-            const active = index < this.season.leafCount;
-            const fallTime = 4 + index % 4 * 0.6;
-            data.phase = (data.phase + dt) % 13;
-            const falling = data.phase < fallTime;
-            actor.visible = active && falling;
-            if (!active || !falling) {
-                data.drift = 0;
-                continue;
-            }
-            data.drift += dt * wind * height * 0.042;
-            const flutter = Math.sin(data.phase * 6 + index);
-            actor.set_position(data.x + data.drift + flutter * 6,
-                data.y + height * 0.36 * data.phase / fallTime + flutter * 4);
-            actor.rotation_angle_z = data.phase * 110 + flutter * 34;
-        }
+        this.animateLeaves(t, dt, wind);
 
         const dogPhase = t % 24;
         const walking = dogPhase < 10 || (dogPhase >= 13 && dogPhase < 23);
