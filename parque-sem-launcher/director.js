@@ -27,10 +27,10 @@ export function parkDayKey(date) {
 }
 
 export function guardPatrolAt(seconds) {
-    const progress = (seconds % 36) / 18;
+    const progress = Math.max(0, Math.min(1, seconds / 60));
     return {
-        x: Math.round((0.18 + 0.66 * (progress <= 1 ? progress : 2 - progress)) * 1000) / 1000,
-        direction: progress <= 1 ? 1 : -1,
+        x: Math.round((-0.08 + 1.16 * progress) * 1000) / 1000,
+        direction: 1,
     };
 }
 
@@ -71,7 +71,7 @@ export function activitiesAt(date, plan) {
         activity: episode?.type ?? null,
         visitor: episode?.type === 'wildlife' ? episode.details.animal : null,
         visitorStart: episode?.type === 'wildlife' ? episode.startsAt.getTime() : null,
-        guard: (hour >= 22 || hour < 5) && date.getMinutes() < 4,
+        guard: (hour >= 22 || hour < 5) && date.getMinutes() === 0,
     };
 }
 

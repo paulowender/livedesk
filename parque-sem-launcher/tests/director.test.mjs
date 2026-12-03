@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {activitiesAt, createDailyPlan, guardPatrolAt, parkDayKey, pickUnoccupiedTree, walkerPathAt} from '../director.js';
 
-const localTime = (day, hour, minute = 0) => new Date(2026, 0, day, hour, minute);
+const localTime = (day, hour, minute = 0, second = 0) => new Date(2026, 0, day, hour, minute, second);
 
 test('routines are active at their start and inactive at their end', () => {
     const plan = createDailyPlan(localTime(6, 12), () => 0);
@@ -41,18 +41,22 @@ test('a family picnic is more likely on weekends', () => {
     assert.equal(weekend.episodes.some(({type}) => type === 'picnic'), true);
 });
 
-test('the night guard patrols at the start of each late hour only', () => {
+test('the night guard leaves after one patrol and returns only on the next hour', () => {
     const plan = {episodes: []};
-    for (const hour of [22, 0, 4])
-        assert.equal(activitiesAt(localTime(6, hour, 2), plan).guard, true);
-    assert.equal(activitiesAt(localTime(6, 4, 5), plan).guard, false);
+    for (const hour of [22, 0, 4]) {
+        assert.equal(activitiesAt(localTime(6, hour), plan).guard, true);
+        assert.equal(activitiesAt(localTime(6, hour, 0, 59), plan).guard, true);
+        assert.equal(activitiesAt(localTime(6, hour, 1), plan).guard, false);
+        assert.equal(activitiesAt(localTime(6, hour, 30), plan).guard, false);
+    }
+    assert.equal(activitiesAt(localTime(6, 23), plan).guard, true);
     assert.equal(activitiesAt(localTime(6, 5), plan).guard, false);
 });
 
-test('the guard patrol follows a continuous route away from the bench', () => {
-    assert.deepEqual(guardPatrolAt(0), {x: 0.18, direction: 1});
-    assert.deepEqual(guardPatrolAt(18), {x: 0.84, direction: 1});
-    assert.deepEqual(guardPatrolAt(36), {x: 0.18, direction: 1});
+test('the guard crosses the scene and exits before the next hourly round', () => {
+    assert.deepEqual(guardPatrolAt(0), {x: -0.08, direction: 1});
+    assert.deepEqual(guardPatrolAt(30), {x: 0.5, direction: 1});
+    assert.deepEqual(guardPatrolAt(60), {x: 1.08, direction: 1});
 });
 
 test('the walker route meets at each stop and closes its loop', () => {

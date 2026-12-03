@@ -452,7 +452,7 @@ export default class ParqueVivo extends Extension {
 
         const stroll = walkerPathAt(t);
         let personX = stroll.x;
-        const patrol = this.activities.guard ? guardPatrolAt(t) : null;
+        const patrol = this.activities.guard ? guardPatrolAt(now.getSeconds() + now.getMilliseconds() / 1000) : null;
         if (patrol)
             personX = patrol.x;
         const resting = stroll.sitting && !this.activities.guard && this.activities.activity !== 'jogger';
